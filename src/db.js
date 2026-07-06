@@ -46,8 +46,18 @@ CREATE TABLE IF NOT EXISTS seen_media (
 );
 `;
 
+// Alteracoes feitas depois da v1 (rodam com segurança mesmo se a tabela
+// ja existir com os dados de producao — nao apaga nada, so adiciona colunas).
+const MIGRATIONS = `
+ALTER TABLE automations ADD COLUMN IF NOT EXISTS comment_replies JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_text TEXT;
+ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_status TEXT NOT NULL DEFAULT 'skipped';
+ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_error TEXT;
+`;
+
 async function initSchema(pool) {
   await pool.query(SCHEMA);
+  await pool.query(MIGRATIONS);
 }
 
 module.exports = { initSchema };

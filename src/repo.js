@@ -59,8 +59,8 @@ async function createAutomation(pool, a) {
   const { rows } = await pool.query(
     `INSERT INTO automations
       (name, target_type, media_id, media_permalink, media_caption, pending,
-       keyword, match_type, case_sensitive, reply_text, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       keyword, match_type, case_sensitive, reply_text, status, comment_replies)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      RETURNING *`,
     [
       a.name,
@@ -74,6 +74,7 @@ async function createAutomation(pool, a) {
       !!a.case_sensitive,
       a.reply_text,
       a.status || "active",
+      JSON.stringify(a.comment_replies || []),
     ]
   );
   return rows[0];
@@ -84,8 +85,8 @@ async function updateAutomation(pool, id, a) {
     `UPDATE automations SET
        name = $1, target_type = $2, media_id = $3, media_permalink = $4,
        media_caption = $5, pending = $6, keyword = $7, match_type = $8,
-       case_sensitive = $9, reply_text = $10, updated_at = now()
-     WHERE id = $11
+       case_sensitive = $9, reply_text = $10, comment_replies = $11, updated_at = now()
+     WHERE id = $12
      RETURNING *`,
     [
       a.name,
@@ -98,6 +99,7 @@ async function updateAutomation(pool, id, a) {
       a.match_type || "contains",
       !!a.case_sensitive,
       a.reply_text,
+      JSON.stringify(a.comment_replies || []),
       id,
     ]
   );
@@ -125,6 +127,7 @@ async function duplicateAutomation(pool, id) {
     match_type: original.match_type,
     case_sensitive: original.case_sensitive,
     reply_text: original.reply_text,
+    comment_replies: original.comment_replies,
     status: "paused",
   });
 }
@@ -142,12 +145,20 @@ async function hasInteraction(pool, commentId) {
   return rows.length > 0;
 }
 
-async function recordInteraction(pool, { automationId, commentId, commenterUsername, commentText, status, errorMessage }) {
+async function recordInteraction(pool, {
+  automationId, commentId, commenterUsername, commentText, status, errorMessage,
+  commentReplyText, commentReplyStatus, commentReplyError,
+}) {
   await pool.query(
-    `INSERT INTO interactions (automation_id, comment_id, commenter_username, comment_text, status, error_message)
-     VALUES ($1,$2,$3,$4,$5,$6)
+    `INSERT INTO interactions
+      (automation_id, comment_id, commenter_username, comment_text, status, error_message,
+       comment_reply_text, comment_reply_status, comment_reply_error)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (comment_id) DO NOTHING`,
-    [automationId, commentId, commenterUsername, commentText, status, errorMessage || null]
+    [
+      automationId, commentId, commenterUsername, commentText, status, errorMessage || null,
+      commentReplyText || null, commentReplyStatus || "skipped", commentReplyError || null,
+    ]
   );
 }
 

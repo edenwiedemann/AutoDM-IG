@@ -182,6 +182,9 @@ function createApp({ pool, sessionStore }) {
     if (targetType === "specific") {
       mediaId = body.media_id || null;
     }
+    const commentReplies = [1, 2, 3, 4, 5]
+      .map((n) => (body[`comment_reply_${n}`] || "").trim())
+      .filter((text) => text.length > 0);
     return {
       name: body.name,
       target_type: targetType,
@@ -191,6 +194,7 @@ function createApp({ pool, sessionStore }) {
       match_type: body.match_type,
       case_sensitive: body.case_sensitive === "1",
       reply_text: body.reply_text,
+      comment_replies: commentReplies,
     };
   }
 

@@ -70,7 +70,12 @@
                 <span class="muted">post <%= a.media_id %></span>
               <% } %>
             </td>
-            <td><code><%= a.keyword %></code></td>
+            <td>
+              <code><%= a.keyword %></code>
+              <% if (a.comment_replies && a.comment_replies.length > 0) { %>
+                <div class="muted" style="margin-top:4px">+ comentário público (<%= a.comment_replies.length %> msg.)</div>
+              <% } %>
+            </td>
             <td><span class="badge <%= a.status %>"><%= a.status === 'active' ? 'Ativa' : 'Pausada' %></span></td>
             <td>
               <a href="/automations/<%= a.id %>/history"><%= a.interactions_count %></a>

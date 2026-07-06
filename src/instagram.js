@@ -134,8 +134,23 @@ async function sendPrivateReply({ igUserId, accessToken, commentId, message }) {
   return data; // { recipient_id, message_id }
 }
 
+// Posta uma resposta PUBLICA a um comentario (aparece pra todo mundo, como
+// se voce tivesse respondido manualmente pelo app do Instagram).
+async function replyToComment({ accessToken, commentId, message }) {
+  const params = new URLSearchParams({ message, access_token: accessToken });
+  const res = await fetch(`${GRAPH_HOST}/${GRAPH_API_VERSION}/${commentId}/replies?${params.toString()}`, {
+    method: "POST",
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(`Falha ao responder comentario publicamente: ${JSON.stringify(data)}`);
+  }
+  return data; // { id }
+}
+
 module.exports = {
   authorizeUrl,
+  replyToComment,
   exchangeCodeForToken,
   exchangeForLongLivedToken,
   refreshLongLivedToken,

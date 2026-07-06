@@ -64,6 +64,20 @@
       <textarea id="reply_text" name="reply_text" required placeholder="Ex: Oi! Aqui está o link que você pediu: ..."><%= automation ? automation.reply_text : '' %></textarea>
       <p class="muted">Enviada como mensagem privada (não aparece como comentário público). Só pode ser enviada uma vez por comentário, em até 7 dias.</p>
 
+      <fieldset>
+        <legend>Resposta pública no comentário (opcional)</legend>
+        <p class="muted" style="margin-top:0">
+          Além da DM, o bot também pode responder o comentário publicamente
+          (visível pra todo mundo). Preencha de 1 a 5 mensagens abaixo — a
+          cada comentário que bater a palavra-chave, uma delas é sorteada
+          aleatoriamente. Deixe tudo em branco se você só quer a DM.
+        </p>
+        <% for (let i = 1; i <= 5; i++) { %>
+          <label for="comment_reply_<%= i %>">Resposta pública #<%= i %></label>
+          <textarea id="comment_reply_<%= i %>" name="comment_reply_<%= i %>" placeholder="Ex: Já te chamei no direct! 🙌"><%= automation && automation.comment_replies && automation.comment_replies[i - 1] ? automation.comment_replies[i - 1] : '' %></textarea>
+        <% } %>
+      </fieldset>
+
       <button class="btn" type="submit"><%= automation ? 'Salvar alterações' : 'Criar automação' %></button>
       <a class="btn secondary" href="/">Cancelar</a>
     </form>

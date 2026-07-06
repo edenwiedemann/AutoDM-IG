@@ -49,6 +49,9 @@ global.fetch = async (url, opts = {}) => {
   if (u.match(/\/IGUSER123\/messages$/)) {
     return json({ recipient_id: "999", message_id: "MSGID_" + Math.random().toString(36).slice(2) });
   }
+  if (u.match(/\/v25\.0\/COMMENT\w+\/replies\?/)) {
+    return json({ id: "PUBLICREPLY_" + Math.random().toString(36).slice(2) });
+  }
 
   throw new Error("URL nao mockada: " + u);
 };
@@ -164,7 +167,7 @@ async function main() {
 
   res = await agent.get(`/automations/${automationId}/history`);
   assert.match(res.text, /fulano_cliente/);
-  assert.match(res.text, /DM enviada/);
+  assert.match(res.text, /Enviada/);
   console.log("[ok] interacao registrada como DM enviada");
 
   res = await agent.get("/");
@@ -283,6 +286,44 @@ async function main() {
   res = await agent.get(`/automations/${geralIdMatch[1]}/history`);
   assert.match(res.text, /mais_um/);
   console.log("[ok] automacao 'todas as publicacoes' responde em qualquer post");
+
+  // 16d. automacao com resposta publica configurada (ate 5 mensagens aleatorias)
+  res = await agent.post("/automations").type("form").send({
+    name: "Sorteio com resposta publica",
+    target_type: "specific",
+    media_id: "MEDIA1",
+    keyword: "SORTEIO",
+    match_type: "contains",
+    reply_text: "Você está participando! Boa sorte.",
+    comment_reply_1: "Boa sorte! 🍀",
+    comment_reply_2: "Já está participando!",
+    comment_reply_3: "",
+    comment_reply_4: "",
+    comment_reply_5: "",
+  });
+  assert.strictEqual(res.status, 302);
+
+  res = await request(app).post("/webhook/instagram").send({
+    object: "instagram",
+    entry: [{ id: "IGUSER123", time: Date.now(), field: "comments", value: {
+      id: "COMMENT_PUB1", from: { id: "FROMUSER5", username: "participante1" }, text: "participando do SORTEIO", media: { id: "MEDIA1" },
+    }}],
+  });
+  await new Promise((r) => setTimeout(r, 300));
+
+  res = await agent.get("/");
+  const pubIdMatch = res.text.match(/Sorteio com resposta p[\s\S]*?automations\/(\d+)\/history/);
+  assert.ok(pubIdMatch, "automacao 'Sorteio com resposta publica' nao encontrada");
+  assert.match(res.text, /\+ comentário público \(2 msg\.\)/);
+  console.log("[ok] automacao mostra contagem de respostas publicas configuradas");
+
+  res = await agent.get(`/automations/${pubIdMatch[1]}/history`);
+  assert.match(res.text, /participante1/);
+  // deve ter enviado tanto a DM quanto a resposta publica (uma das 2 configuradas)
+  const sentBadges = (res.text.match(/badge active/g) || []).length;
+  assert.ok(sentBadges >= 2, "esperava pelo menos 2 badges 'active' (DM + resposta publica)");
+  assert.ok(res.text.includes("Boa sorte! 🍀") || res.text.includes("Já está participando!"), "resposta publica sorteada nao aparece no historico");
+  console.log("[ok] DM e resposta publica (sorteada entre as configuradas) registradas no historico");
 
   // 17. apagar automacao
   res = await agent.post(`/automations/${automationId}/delete`);

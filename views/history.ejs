@@ -10,7 +10,7 @@
     <% } else { %>
     <table>
       <thead>
-        <tr><th>Quando</th><th>Quem comentou</th><th>Comentário</th><th>Status</th></tr>
+        <tr><th>Quando</th><th>Quem comentou</th><th>Comentário</th><th>DM</th><th>Resposta pública</th></tr>
       </thead>
       <tbody>
         <% interactions.forEach(i => { %>
@@ -20,9 +20,18 @@
           <td><%= i.comment_text %></td>
           <td>
             <% if (i.status === 'sent') { %>
-              <span class="badge active">DM enviada</span>
+              <span class="badge active">Enviada</span>
             <% } else { %>
               <span class="badge paused" title="<%= i.error_message %>">Erro</span>
+            <% } %>
+          </td>
+          <td>
+            <% if (i.comment_reply_status === 'sent') { %>
+              <span class="badge active" title="<%= i.comment_reply_text %>">Enviada</span>
+            <% } else if (i.comment_reply_status === 'error') { %>
+              <span class="badge paused" title="<%= i.comment_reply_error %>">Erro</span>
+            <% } else { %>
+              <span class="muted">—</span>
             <% } %>
           </td>
         </tr>
