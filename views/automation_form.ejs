@@ -1,0 +1,81 @@
+<%- include('partials/head', { title: automation ? 'Editar automação' : 'Nova automação' }) %>
+<%- include('partials/nav') %>
+<div class="container">
+  <div class="card">
+    <h3><%= automation ? 'Editar automação' : 'Nova automação' %></h3>
+
+    <% if (typeof error !== 'undefined' && error) { %>
+      <div class="flash error"><%= error %></div>
+    <% } %>
+
+    <form method="post" action="<%= formAction %>">
+      <label for="name">Nome da automação (só pra você identificar)</label>
+      <input type="text" id="name" name="name" required value="<%= automation ? automation.name : '' %>" placeholder="Ex: Sorteio de julho" />
+
+      <fieldset>
+        <legend>Em qual publicação?</legend>
+
+        <div class="radio-option">
+          <input type="radio" id="t_specific" name="target_type" value="specific"
+            <%= (!automation || automation.target_type === 'specific') ? 'checked' : '' %> />
+          <label style="display:inline" for="t_specific">Uma publicação específica (já publicada)</label>
+        </div>
+        <select name="media_id" id="media_select">
+          <option value="">— selecione um post —</option>
+          <% recentMedia.forEach(m => { %>
+            <option value="<%= m.id %>"
+              data-permalink="<%= m.permalink %>"
+              <%= automation && automation.media_id === m.id ? 'selected' : '' %>>
+              <%= (m.caption || '(sem legenda)').slice(0, 60) %> — <%= new Date(m.timestamp).toLocaleDateString('pt-BR') %>
+            </option>
+          <% }) %>
+        </select>
+
+        <div class="radio-option">
+          <input type="radio" id="t_next" name="target_type" value="next"
+            <%= automation && automation.target_type === 'next' ? 'checked' : '' %> />
+          <label style="display:inline" for="t_next">A próxima publicação que eu fizer</label>
+        </div>
+
+        <div class="radio-option">
+          <input type="radio" id="t_all" name="target_type" value="all"
+            <%= automation && automation.target_type === 'all' ? 'checked' : '' %> />
+          <label style="display:inline" for="t_all">Todas as publicações (atuais e futuras)</label>
+        </div>
+      </fieldset>
+
+      <label for="keyword">Palavra ou frase que dispara a resposta</label>
+      <input type="text" id="keyword" name="keyword" required value="<%= automation ? automation.keyword : '' %>" placeholder="Ex: QUERO" />
+
+      <label for="match_type">Tipo de correspondência</label>
+      <select name="match_type" id="match_type">
+        <option value="contains" <%= (!automation || automation.match_type === 'contains') ? 'selected' : '' %>>Contém a palavra em qualquer lugar</option>
+        <option value="exact" <%= automation && automation.match_type === 'exact' ? 'selected' : '' %>>Comentário é exatamente igual</option>
+        <option value="starts_with" <%= automation && automation.match_type === 'starts_with' ? 'selected' : '' %>>Comentário começa com</option>
+      </select>
+
+      <div class="radio-option">
+        <input type="checkbox" id="case_sensitive" name="case_sensitive" value="1" style="width:auto;display:inline"
+          <%= automation && automation.case_sensitive ? 'checked' : '' %> />
+        <label style="display:inline" for="case_sensitive">Diferenciar maiúsculas/minúsculas</label>
+      </div>
+
+      <label for="reply_text">Mensagem que a pessoa recebe no direct (DM)</label>
+      <textarea id="reply_text" name="reply_text" required placeholder="Ex: Oi! Aqui está o link que você pediu: ..."><%= automation ? automation.reply_text : '' %></textarea>
+      <p class="muted">Enviada como mensagem privada (não aparece como comentário público). Só pode ser enviada uma vez por comentário, em até 7 dias.</p>
+
+      <button class="btn" type="submit"><%= automation ? 'Salvar alterações' : 'Criar automação' %></button>
+      <a class="btn secondary" href="/">Cancelar</a>
+    </form>
+  </div>
+</div>
+<script>
+  // So habilita o select de posts quando a opcao "especifica" esta marcada
+  const specificRadio = document.getElementById('t_specific');
+  const select = document.getElementById('media_select');
+  function syncSelect() { select.disabled = !specificRadio.checked; }
+  document.querySelectorAll('input[name=target_type]').forEach(r => r.addEventListener('change', syncSelect));
+  syncSelect();
+</script>
+</body>
+</html>

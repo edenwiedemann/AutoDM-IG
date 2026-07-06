@@ -1,0 +1,212 @@
+// Funcoes de acesso a dados (queries), separadas do resto pra ficar facil de ler.
+
+function reqDb(app) {
+  return app.get("db");
+}
+
+async function getAccount(pool) {
+  const { rows } = await pool.query("SELECT * FROM account WHERE id = 1");
+  return rows[0] || null;
+}
+
+async function saveAccount(pool, { igUserId, username, accessToken, tokenExpiresAt }) {
+  await pool.query(
+    `INSERT INTO account (id, ig_user_id, username, access_token, token_expires_at, connected_at)
+     VALUES (1, $1, $2, $3, $4, now())
+     ON CONFLICT (id) DO UPDATE SET
+       ig_user_id = EXCLUDED.ig_user_id,
+       username = EXCLUDED.username,
+       access_token = EXCLUDED.access_token,
+       token_expires_at = EXCLUDED.token_expires_at,
+       connected_at = now()`,
+    [igUserId, username, accessToken, tokenExpiresAt]
+  );
+}
+
+async function updateAccountToken(pool, { accessToken, tokenExpiresAt }) {
+  await pool.query(
+    "UPDATE account SET access_token = $1, token_expires_at = $2 WHERE id = 1",
+    [accessToken, tokenExpiresAt]
+  );
+}
+
+async function listAutomations(pool) {
+  const { rows } = await pool.query(`
+    SELECT a.*,
+      COALESCE(i.total, 0) AS interactions_count,
+      COALESCE(i.sent, 0) AS interactions_sent,
+      COALESCE(i.errors, 0) AS interactions_errors
+    FROM automations a
+    LEFT JOIN (
+      SELECT automation_id,
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE status = 'sent') AS sent,
+        COUNT(*) FILTER (WHERE status = 'error') AS errors
+      FROM interactions
+      GROUP BY automation_id
+    ) i ON i.automation_id = a.id
+    ORDER BY a.created_at DESC
+  `);
+  return rows;
+}
+
+async function getAutomation(pool, id) {
+  const { rows } = await pool.query("SELECT * FROM automations WHERE id = $1", [id]);
+  return rows[0] || null;
+}
+
+async function createAutomation(pool, a) {
+  const { rows } = await pool.query(
+    `INSERT INTO automations
+      (name, target_type, media_id, media_permalink, media_caption, pending,
+       keyword, match_type, case_sensitive, reply_text, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     RETURNING *`,
+    [
+      a.name,
+      a.target_type,
+      a.media_id || null,
+      a.media_permalink || null,
+      a.media_caption || null,
+      a.target_type === "next",
+      a.keyword,
+      a.match_type || "contains",
+      !!a.case_sensitive,
+      a.reply_text,
+      a.status || "active",
+    ]
+  );
+  return rows[0];
+}
+
+async function updateAutomation(pool, id, a) {
+  const { rows } = await pool.query(
+    `UPDATE automations SET
+       name = $1, target_type = $2, media_id = $3, media_permalink = $4,
+       media_caption = $5, pending = $6, keyword = $7, match_type = $8,
+       case_sensitive = $9, reply_text = $10, updated_at = now()
+     WHERE id = $11
+     RETURNING *`,
+    [
+      a.name,
+      a.target_type,
+      a.media_id || null,
+      a.media_permalink || null,
+      a.media_caption || null,
+      a.target_type === "next" && !a.media_id,
+      a.keyword,
+      a.match_type || "contains",
+      !!a.case_sensitive,
+      a.reply_text,
+      id,
+    ]
+  );
+  return rows[0];
+}
+
+async function setAutomationStatus(pool, id, status) {
+  await pool.query("UPDATE automations SET status = $1, updated_at = now() WHERE id = $2", [status, id]);
+}
+
+async function deleteAutomation(pool, id) {
+  await pool.query("DELETE FROM automations WHERE id = $1", [id]);
+}
+
+async function duplicateAutomation(pool, id) {
+  const original = await getAutomation(pool, id);
+  if (!original) return null;
+  return createAutomation(pool, {
+    name: `${original.name} (cópia)`,
+    target_type: original.target_type,
+    media_id: original.media_id,
+    media_permalink: original.media_permalink,
+    media_caption: original.media_caption,
+    keyword: original.keyword,
+    match_type: original.match_type,
+    case_sensitive: original.case_sensitive,
+    reply_text: original.reply_text,
+    status: "paused",
+  });
+}
+
+async function listInteractions(pool, automationId, limit = 50) {
+  const { rows } = await pool.query(
+    "SELECT * FROM interactions WHERE automation_id = $1 ORDER BY created_at DESC LIMIT $2",
+    [automationId, limit]
+  );
+  return rows;
+}
+
+async function hasInteraction(pool, commentId) {
+  const { rows } = await pool.query("SELECT 1 FROM interactions WHERE comment_id = $1", [commentId]);
+  return rows.length > 0;
+}
+
+async function recordInteraction(pool, { automationId, commentId, commenterUsername, commentText, status, errorMessage }) {
+  await pool.query(
+    `INSERT INTO interactions (automation_id, comment_id, commenter_username, comment_text, status, error_message)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (comment_id) DO NOTHING`,
+    [automationId, commentId, commenterUsername, commentText, status, errorMessage || null]
+  );
+}
+
+async function findActiveAutomationsForMedia(pool, mediaId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM automations
+     WHERE status = 'active'
+       AND ( (target_type = 'specific' AND media_id = $1)
+          OR (target_type = 'all') )
+     ORDER BY (target_type = 'specific') DESC, created_at ASC`,
+    [mediaId]
+  );
+  return rows;
+}
+
+async function isMediaSeen(pool, mediaId) {
+  const { rows } = await pool.query("SELECT 1 FROM seen_media WHERE media_id = $1", [mediaId]);
+  return rows.length > 0;
+}
+
+async function markMediaSeen(pool, mediaId) {
+  await pool.query(
+    "INSERT INTO seen_media (media_id) VALUES ($1) ON CONFLICT (media_id) DO NOTHING",
+    [mediaId]
+  );
+}
+
+async function nextPendingAutomation(pool) {
+  const { rows } = await pool.query(
+    "SELECT * FROM automations WHERE target_type = 'next' AND pending = TRUE ORDER BY created_at ASC LIMIT 1"
+  );
+  return rows[0] || null;
+}
+
+async function assignMediaToAutomation(pool, id, media) {
+  await pool.query(
+    `UPDATE automations SET media_id = $1, media_permalink = $2, media_caption = $3,
+       pending = FALSE, updated_at = now() WHERE id = $4`,
+    [media.id, media.permalink || null, media.caption || null, id]
+  );
+}
+
+module.exports = {
+  getAccount,
+  saveAccount,
+  updateAccountToken,
+  listAutomations,
+  getAutomation,
+  createAutomation,
+  updateAutomation,
+  setAutomationStatus,
+  deleteAutomation,
+  duplicateAutomation,
+  listInteractions,
+  hasInteraction,
+  recordInteraction,
+  findActiveAutomationsForMedia,
+  isMediaSeen,
+  markMediaSeen,
+  nextPendingAutomation,
+  assignMediaToAutomation,
+};

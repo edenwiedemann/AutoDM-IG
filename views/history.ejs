@@ -1,0 +1,38 @@
+<%- include('partials/head', { title: 'Histórico' }) %>
+<%- include('partials/nav') %>
+<div class="container">
+  <div class="card">
+    <h3>Histórico — <%= automation.name %></h3>
+    <p class="muted">Últimas <%= interactions.length %> interações.</p>
+
+    <% if (interactions.length === 0) { %>
+      <p class="muted">Nenhuma interação registrada ainda.</p>
+    <% } else { %>
+    <table>
+      <thead>
+        <tr><th>Quando</th><th>Quem comentou</th><th>Comentário</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <% interactions.forEach(i => { %>
+        <tr>
+          <td><%= new Date(i.created_at).toLocaleString('pt-BR') %></td>
+          <td>@<%= i.commenter_username || '?' %></td>
+          <td><%= i.comment_text %></td>
+          <td>
+            <% if (i.status === 'sent') { %>
+              <span class="badge active">DM enviada</span>
+            <% } else { %>
+              <span class="badge paused" title="<%= i.error_message %>">Erro</span>
+            <% } %>
+          </td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <% } %>
+
+    <p style="margin-top:16px"><a href="/">← Voltar</a></p>
+  </div>
+</div>
+</body>
+</html>

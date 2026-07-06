@@ -1,0 +1,109 @@
+<%- include('partials/head', { title: 'Automações' }) %>
+<%- include('partials/nav') %>
+<div class="container">
+
+  <% if (flash && flash.success) { %><div class="flash success"><%= flash.success %></div><% } %>
+  <% if (flash && flash.error) { %><div class="flash error"><%= flash.error %></div><% } %>
+
+  <% if (!account || !account.access_token) { %>
+    <div class="card">
+      <h3>Conecte sua conta do Instagram</h3>
+      <p class="muted">Você ainda não conectou nenhuma conta. Clique abaixo e faça login com a conta profissional do Instagram que você quer automatizar.</p>
+      <a class="btn" href="/auth/instagram">Conectar Instagram</a>
+    </div>
+  <% } else { %>
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <strong>Conectado como @<%= account.username %></strong>
+        <div class="muted">Token válido até <%= new Date(account.token_expires_at).toLocaleDateString('pt-BR') %></div>
+      </div>
+      <a class="btn secondary small" href="/auth/instagram">Reconectar</a>
+    </div>
+
+    <div class="stats">
+      <div class="card stat">
+        <div class="value"><%= automations.length %></div>
+        <div class="label">Automações</div>
+      </div>
+      <div class="card stat">
+        <div class="value"><%= automations.filter(a => a.status === 'active').length %></div>
+        <div class="label">Ativas</div>
+      </div>
+      <div class="card stat">
+        <div class="value"><%= automations.reduce((sum, a) => sum + Number(a.interactions_count), 0) %></div>
+        <div class="label">Respostas enviadas (total)</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h3 style="margin:0">Suas automações</h3>
+        <a class="btn" href="/automations/new">+ Nova automação</a>
+      </div>
+
+      <% if (automations.length === 0) { %>
+        <p class="muted">Nenhuma automação ainda. Crie a primeira clicando em "Nova automação".</p>
+      <% } else { %>
+      <table>
+        <thead>
+          <tr>
+            <th>Nome</th>
+            <th>Publicação</th>
+            <th>Palavra-chave</th>
+            <th>Status</th>
+            <th>Interações</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% automations.forEach(a => { %>
+          <tr>
+            <td><%= a.name %></td>
+            <td>
+              <% if (a.target_type === 'all') { %>
+                <span class="muted">Todas as publicações</span>
+              <% } else if (a.target_type === 'next' && a.pending) { %>
+                <span class="badge pending">Aguardando próxima publicação</span>
+              <% } else if (a.media_permalink) { %>
+                <a href="<%= a.media_permalink %>" target="_blank" rel="noopener">Ver post ↗</a>
+              <% } else { %>
+                <span class="muted">post <%= a.media_id %></span>
+              <% } %>
+            </td>
+            <td><code><%= a.keyword %></code></td>
+            <td><span class="badge <%= a.status %>"><%= a.status === 'active' ? 'Ativa' : 'Pausada' %></span></td>
+            <td>
+              <a href="/automations/<%= a.id %>/history"><%= a.interactions_count %></a>
+              <% if (Number(a.interactions_errors) > 0) { %>
+                <span class="muted">(<%= a.interactions_errors %> erro(s))</span>
+              <% } %>
+            </td>
+            <td class="row-actions">
+              <a class="btn secondary small" href="/automations/<%= a.id %>/edit">Editar</a>
+              <form class="inline" method="post" action="/automations/<%= a.id %>/duplicate">
+                <button class="btn secondary small" type="submit">Duplicar</button>
+              </form>
+              <% if (a.status === 'active') { %>
+                <form class="inline" method="post" action="/automations/<%= a.id %>/pause">
+                  <button class="btn secondary small" type="submit">Pausar</button>
+                </form>
+              <% } else { %>
+                <form class="inline" method="post" action="/automations/<%= a.id %>/activate">
+                  <button class="btn secondary small" type="submit">Ativar</button>
+                </form>
+              <% } %>
+              <form class="inline" method="post" action="/automations/<%= a.id %>/delete" onsubmit="return confirm('Apagar esta automação?')">
+                <button class="btn danger small" type="submit">Apagar</button>
+              </form>
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+  <% } %>
+
+</div>
+</body>
+</html>
