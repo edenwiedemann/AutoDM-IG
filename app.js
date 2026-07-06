@@ -17,6 +17,7 @@ const poller = require("./src/poller");
 
 function createApp({ pool, sessionStore }) {
   const app = express();
+  app.set("trust proxy", 1);
   app.set("db", pool);
   app.set("view engine", "ejs");
   app.set("views", path.join(__dirname, "views"));
