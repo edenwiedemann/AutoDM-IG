@@ -17,7 +17,13 @@ const poller = require("./src/poller");
 
 function createApp({ pool, sessionStore }) {
   const app = express();
+
+  // Necessario pra funcionar atras de um proxy reverso (Render, Cloudflare,
+  // etc). Sem isso, o Express acha que a conexao nao e HTTPS e o
+  // express-session se recusa a mandar o cookie "secure" pro navegador —
+  // o login parece nao fazer nada.
   app.set("trust proxy", 1);
+
   app.set("db", pool);
   app.set("view engine", "ejs");
   app.set("views", path.join(__dirname, "views"));
@@ -34,6 +40,9 @@ function createApp({ pool, sessionStore }) {
       secret: process.env.SESSION_SECRET || "troque-este-segredo",
       resave: false,
       saveUninitialized: false,
+      // "rolling" renova os 30 dias a cada visita, entao voce so precisa
+      // logar de novo se ficar 30 dias seguidos sem abrir o dashboard.
+      rolling: true,
       cookie: {
         httpOnly: true,
         sameSite: "lax",
@@ -299,18 +308,30 @@ function attachPublicRoutes(app, pool) {
 
   app.post("/webhook/instagram", async (req, res) => {
     res.sendStatus(200); // responde rapido, processa depois
+    console.log("[webhook] payload recebido:", JSON.stringify(req.body));
     try {
       const account = await repo.getAccount(pool);
-      if (!account) return;
+      if (!account) {
+        console.log("[webhook] nenhuma conta conectada ainda, ignorando payload.");
+        return;
+      }
       const body = req.body;
-      if (body.object !== "instagram") return;
+      if (body.object !== "instagram") {
+        console.log(`[webhook] object "${body.object}" nao e "instagram", ignorando.`);
+        return;
+      }
 
+      let sawCommentsField = false;
       for (const entry of body.entry || []) {
         const changes = entry.changes || (entry.field ? [entry] : []);
         for (const change of changes) {
           if (change.field !== "comments") continue;
+          sawCommentsField = true;
           await processComment(pool, account, change.value || {});
         }
+      }
+      if (!sawCommentsField) {
+        console.log("[webhook] payload nao continha nenhuma mudanca do campo comments (pode ser outro tipo de evento, ex: messages).");
       }
     } catch (err) {
       console.error("[webhook] erro ao processar:", err.message);

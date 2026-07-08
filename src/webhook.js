@@ -16,15 +16,35 @@ async function processComment(pool, account, value) {
   const fromId = value.from && value.from.id;
   const fromUsername = (value.from && value.from.username) || null;
 
-  if (!commentId || !mediaId) return { skipped: "payload incompleto" };
-  if (fromId && fromId === account.ig_user_id) return { skipped: "comentario do proprio bot" };
+  if (!commentId || !mediaId) {
+    console.log("[webhook] payload incompleto, ignorando:", JSON.stringify(value));
+    return { skipped: "payload incompleto" };
+  }
+  if (fromId && fromId === account.ig_user_id) {
+    console.log(`[webhook] comentario ${commentId} e do proprio bot, ignorando`);
+    return { skipped: "comentario do proprio bot" };
+  }
 
   const already = await repo.hasInteraction(pool, commentId);
-  if (already) return { skipped: "ja processado" };
+  if (already) {
+    console.log(`[webhook] comentario ${commentId} ja tinha sido processado, ignorando`);
+    return { skipped: "ja processado" };
+  }
 
   const candidates = await repo.findActiveAutomationsForMedia(pool, mediaId);
+  console.log(
+    `[webhook] comentario ${commentId} no post ${mediaId} por @${fromUsername}: "${commentText}" — ` +
+    `${candidates.length} automacao(oes) ativa(s) candidata(s) pra esse post`
+  );
   const automation = candidates.find((a) => matches(a, commentText));
-  if (!automation) return { skipped: "nenhuma regra bateu" };
+  if (!automation) {
+    console.log(
+      `[webhook] nenhuma automacao bateu a palavra-chave. Candidatas e suas keywords: ` +
+      candidates.map((a) => `"${a.keyword}" (${a.match_type})`).join(", ") || "(nenhuma candidata pra esse media_id)"
+    );
+    return { skipped: "nenhuma regra bateu" };
+  }
+  console.log(`[webhook] bateu com a automacao #${automation.id} ("${automation.name}"), enviando respostas...`);
 
   // 1) Resposta privada (DM) — sempre tentada.
   let dmStatus = "sent";
@@ -69,6 +89,8 @@ async function processComment(pool, account, value) {
     commentReplyStatus,
     commentReplyError,
   });
+
+  console.log(`[webhook] resultado automacao #${automation.id}: DM=${dmStatus}${dmError ? " ("+dmError+")" : ""}, comentario publico=${commentReplyStatus}${commentReplyError ? " ("+commentReplyError+")" : ""}`);
 
   return { dmStatus, commentReplyStatus, automationId: automation.id };
 }
