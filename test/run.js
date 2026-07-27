@@ -19,6 +19,10 @@ let mediaList = [
   { id: "MEDIA1", caption: "Post de teste 1", permalink: "https://instagram.com/p/aaa", timestamp: "2026-06-01T00:00:00+0000", media_type: "IMAGE" },
 ];
 
+let storiesList = [
+  { id: "STORY_OLD", media_type: "IMAGE", timestamp: "2026-07-05T00:00:00+0000" },
+];
+
 global.fetch = async (url, opts = {}) => {
   const u = typeof url === "string" ? url : url.toString();
 
@@ -51,6 +55,12 @@ global.fetch = async (url, opts = {}) => {
   }
   if (u.match(/\/v25\.0\/COMMENT\w+\/replies\?/)) {
     return json({ id: "PUBLICREPLY_" + Math.random().toString(36).slice(2) });
+  }
+  if (u.match(/\/IGUSER123\/stories\?/)) {
+    return json({ data: storiesList });
+  }
+  if (u.match(/\/v25\.0\/FROMUSER\w+\?/) && u.includes("fields=name")) {
+    return json({ name: "Fulano de Tal", username: "fulano_" + Math.random().toString(36).slice(2, 6) });
   }
 
   throw new Error("URL nao mockada: " + u);
@@ -244,7 +254,12 @@ async function main() {
   res = await agent.get("/");
   const sorteioRowMatch = res.text.match(/Sorteio Proximo Post[\s\S]*?<\/tr>/);
   assert.ok(sorteioRowMatch, "linha da automacao de sorteio nao encontrada");
-  console.log("[ok] fluxo completo de 'proxima publicacao' + webhook funcionando");
+  // Checagem forte: precisa ter REALMENTE registrado 1 interacao (nao so
+  // existir a linha — isso pegaria o bug de target_type nunca virar
+  // 'specific' apos a atribuicao, que fazia a automacao nunca combinar
+  // com nenhum comentario mesmo com o post certo salvo).
+  assert.match(sorteioRowMatch[0], />1<\/a>/, "automacao 'proxima publicacao' deveria ter 1 interacao registrada apos o comentario, mas nao teve (bug de target_type nao promovido pra 'specific'?)");
+  console.log("[ok] fluxo completo de 'proxima publicacao' + webhook funcionando (com interacao de verdade registrada)");
 
   // 16b. editar uma automacao existente
   res = await agent.get(`/automations/${automationId}/edit`);
@@ -324,6 +339,62 @@ async function main() {
   assert.ok(sentBadges >= 2, "esperava pelo menos 2 badges 'active' (DM + resposta publica)");
   assert.ok(res.text.includes("Boa sorte! 🍀") || res.text.includes("Já está participando!"), "resposta publica sorteada nao aparece no historico");
   console.log("[ok] DM e resposta publica (sorteada entre as configuradas) registradas no historico");
+
+  // 16e. formulario de nova automacao tambem lista stories ativas
+  res = await agent.get("/automations/new");
+  assert.match(res.text, /Story de/, "formulario deveria listar a story ativa existente");
+  console.log("[ok] formulario de nova automacao lista stories ativas");
+
+  // 16f. cria automacao do tipo "proxima story"
+  res = await agent.post("/automations").type("form").send({
+    name: "Promo na Story",
+    target_type: "next_story",
+    keyword: "EU QUERO",
+    match_type: "contains",
+    reply_text: "Vou te mandar os detalhes no direct!",
+  });
+  assert.strictEqual(res.status, 302);
+
+  res = await agent.get("/");
+  assert.match(res.text, /Aguardando próxima story/);
+  console.log("[ok] automacao 'proxima story' criada, aguardando");
+
+  // 16g. publica uma story nova (a antiga, STORY_OLD, ja estava "vista" desde o
+  // "connect" simulado — so a nova deve disparar a atribuicao)
+  storiesList.push({ id: "STORY_NEW", media_type: "IMAGE", timestamp: "2026-07-10T00:00:00+0000" });
+
+  res = await request(app).get("/internal/poll?token=poll-test");
+  assert.strictEqual(res.status, 200);
+  console.log("[ok] poll detectou story nova:", JSON.stringify(res.body.newStories));
+
+  res = await agent.get("/");
+  assert.ok(!res.text.includes("Aguardando próxima story"), "automacao deveria ter sido atribuida a STORY_NEW");
+  console.log("[ok] automacao 'proxima story' foi atribuida a STORY_NEW");
+
+  // 16h. alguem responde a story (chega como "messaging", nao "comments")
+  res = await request(app).post("/webhook/instagram").send({
+    object: "instagram",
+    entry: [{
+      id: "IGUSER123",
+      time: Date.now(),
+      messaging: [{
+        sender: { id: "FROMUSER6" },
+        recipient: { id: "IGUSER123" },
+        timestamp: Date.now(),
+        message: { mid: "MID1", text: "EU QUERO participar da story", reply_to: { story: { id: "STORY_NEW", url: "https://x" } } },
+      }],
+    }],
+  });
+  assert.strictEqual(res.status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+
+  res = await agent.get("/");
+  const storyIdMatch = res.text.match(/Promo na Story[\s\S]*?automations\/(\d+)\/history/);
+  assert.ok(storyIdMatch, "automacao 'Promo na Story' nao encontrada");
+  res = await agent.get(`/automations/${storyIdMatch[1]}/history`);
+  assert.match(res.text, /fulano_/, "deveria ter resolvido o username de quem respondeu a story");
+  assert.match(res.text, /Enviada/);
+  console.log("[ok] resposta de story processada via 'messaging' e DM enviada, com username resolvido");
 
   // 17. apagar automacao
   res = await agent.post(`/automations/${automationId}/delete`);

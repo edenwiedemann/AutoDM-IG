@@ -33,6 +33,32 @@ async function checkNewPosts(pool) {
   return { checked: true, count: media.length, assigned };
 }
 
+async function checkNewStories(pool) {
+  const account = await repo.getAccount(pool);
+  if (!account || !account.access_token) return { checked: false };
+
+  const stories = await ig.listActiveStories({
+    igUserId: account.ig_user_id,
+    accessToken: account.access_token,
+  });
+
+  let assigned = null;
+
+  for (const story of stories.slice().reverse()) {
+    const alreadySeen = await repo.isStorySeen(pool, story.id);
+    if (alreadySeen) continue;
+
+    const pending = await repo.nextPendingStoryAutomation(pool);
+    if (pending) {
+      await repo.assignStoryToAutomation(pool, pending.id, story);
+      assigned = { automationId: pending.id, storyId: story.id };
+    }
+    await repo.markStorySeen(pool, story.id);
+  }
+
+  return { checked: true, count: stories.length, assigned };
+}
+
 async function refreshTokenIfNeeded(pool) {
   const account = await repo.getAccount(pool);
   if (!account || !account.access_token) return { refreshed: false };
@@ -51,8 +77,9 @@ async function refreshTokenIfNeeded(pool) {
 
 async function runPollCycle(pool) {
   const newPosts = await checkNewPosts(pool).catch((err) => ({ error: err.message }));
+  const newStories = await checkNewStories(pool).catch((err) => ({ error: err.message }));
   const tokenRefresh = await refreshTokenIfNeeded(pool).catch((err) => ({ error: err.message }));
-  return { newPosts, tokenRefresh };
+  return { newPosts, newStories, tokenRefresh };
 }
 
-module.exports = { checkNewPosts, refreshTokenIfNeeded, runPollCycle };
+module.exports = { checkNewPosts, checkNewStories, refreshTokenIfNeeded, runPollCycle };

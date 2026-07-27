@@ -12,7 +12,7 @@ const db = require("./src/db");
 const repo = require("./src/repo");
 const ig = require("./src/instagram");
 const auth = require("./src/auth");
-const { processComment } = require("./src/webhook");
+const { processComment, processStoryReply } = require("./src/webhook");
 const poller = require("./src/poller");
 
 function createApp({ pool, sessionStore }) {
@@ -167,6 +167,20 @@ function createApp({ pool, sessionStore }) {
         console.warn("[oauth] nao consegui marcar posts existentes como vistos:", seedErr.message);
       }
 
+      // Mesma ideia, mas pra stories ativas no momento de conectar — assim
+      // "a proxima story que eu postar" so vale pra story feita DAQUI PRA FRENTE.
+      try {
+        const existingStories = await ig.listActiveStories({
+          igUserId: profile.user_id || shortLived.user_id,
+          accessToken: longLived.access_token,
+        });
+        for (const s of existingStories) {
+          await repo.markStorySeen(pool, s.id);
+        }
+      } catch (seedErr) {
+        console.warn("[oauth] nao consegui marcar stories existentes como vistas:", seedErr.message);
+      }
+
       res.redirect("/?success=" + encodeURIComponent(`Conta @${profile.username} conectada com sucesso!`));
     } catch (err) {
       res.redirect("/?error=" + encodeURIComponent(err.message));
@@ -180,17 +194,21 @@ function createApp({ pool, sessionStore }) {
       const account = await repo.getAccount(pool);
       if (!account || !account.access_token) return res.redirect("/?error=" + encodeURIComponent("Conecte sua conta do Instagram primeiro."));
       const recentMedia = await ig.listRecentMedia({ igUserId: account.ig_user_id, accessToken: account.access_token });
-      res.render("automation_form", { automation: null, recentMedia, formAction: "/automations", error: null });
+      const activeStories = await ig.listActiveStories({ igUserId: account.ig_user_id, accessToken: account.access_token }).catch(() => []);
+      res.render("automation_form", { automation: null, recentMedia, activeStories, formAction: "/automations", error: null });
     } catch (err) {
       next(err);
     }
   });
 
+  const VALID_TARGET_TYPES = ["next", "all", "next_story", "specific_story"];
   function parseAutomationBody(body) {
-    const targetType = body.target_type === "next" || body.target_type === "all" ? body.target_type : "specific";
+    const targetType = VALID_TARGET_TYPES.includes(body.target_type) ? body.target_type : "specific";
     let mediaId = null, mediaPermalink = null;
     if (targetType === "specific") {
       mediaId = body.media_id || null;
+    } else if (targetType === "specific_story") {
+      mediaId = body.story_id || null;
     }
     const commentReplies = [1, 2, 3, 4, 5]
       .map((n) => (body[`comment_reply_${n}`] || "").trim())
@@ -204,7 +222,8 @@ function createApp({ pool, sessionStore }) {
       match_type: body.match_type,
       case_sensitive: body.case_sensitive === "1",
       reply_text: body.reply_text,
-      comment_replies: commentReplies,
+      // Stories nao suportam resposta publica (nao existe "comentario" numa story).
+      comment_replies: targetType === "specific_story" || targetType === "next_story" ? [] : commentReplies,
     };
   }
 
@@ -213,9 +232,13 @@ function createApp({ pool, sessionStore }) {
       const account = await repo.getAccount(pool);
       const data = parseAutomationBody(req.body);
 
-      if (data.target_type === "specific" && !data.media_id) {
+      const needsMediaPick = data.target_type === "specific" && !data.media_id;
+      const needsStoryPick = data.target_type === "specific_story" && !data.media_id;
+      if (needsMediaPick || needsStoryPick) {
         const recentMedia = await ig.listRecentMedia({ igUserId: account.ig_user_id, accessToken: account.access_token });
-        return res.render("automation_form", { automation: null, recentMedia, formAction: "/automations", error: "Selecione uma publicação." });
+        const activeStories = await ig.listActiveStories({ igUserId: account.ig_user_id, accessToken: account.access_token }).catch(() => []);
+        const error = needsStoryPick ? "Selecione uma story ativa." : "Selecione uma publicação.";
+        return res.render("automation_form", { automation: null, recentMedia, activeStories, formAction: "/automations", error });
       }
 
       if (data.target_type === "specific" && data.media_id) {
@@ -237,7 +260,8 @@ function createApp({ pool, sessionStore }) {
       if (!automation) return res.redirect("/");
       const account = await repo.getAccount(pool);
       const recentMedia = await ig.listRecentMedia({ igUserId: account.ig_user_id, accessToken: account.access_token });
-      res.render("automation_form", { automation, recentMedia, formAction: `/automations/${automation.id}`, error: null });
+      const activeStories = await ig.listActiveStories({ igUserId: account.ig_user_id, accessToken: account.access_token }).catch(() => []);
+      res.render("automation_form", { automation, recentMedia, activeStories, formAction: `/automations/${automation.id}`, error: null });
     } catch (err) {
       next(err);
     }
@@ -321,17 +345,24 @@ function attachPublicRoutes(app, pool) {
         return;
       }
 
-      let sawCommentsField = false;
+      let sawKnownField = false;
       for (const entry of body.entry || []) {
         const changes = entry.changes || (entry.field ? [entry] : []);
         for (const change of changes) {
           if (change.field !== "comments") continue;
-          sawCommentsField = true;
+          sawKnownField = true;
           await processComment(pool, account, change.value || {});
         }
+
+        // Respostas de story chegam num formato diferente: nao vem em
+        // "changes", vem direto num array "messaging" na entry.
+        for (const messagingEvent of entry.messaging || []) {
+          sawKnownField = true;
+          await processStoryReply(pool, account, messagingEvent);
+        }
       }
-      if (!sawCommentsField) {
-        console.log("[webhook] payload nao continha nenhuma mudanca do campo comments (pode ser outro tipo de evento, ex: messages).");
+      if (!sawKnownField) {
+        console.log("[webhook] payload nao continha nenhum evento reconhecido (comments ou messaging).");
       }
     } catch (err) {
       console.error("[webhook] erro ao processar:", err.message);

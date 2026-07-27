@@ -95,4 +95,87 @@ async function processComment(pool, account, value) {
   return { dmStatus, commentReplyStatus, automationId: automation.id };
 }
 
-module.exports = { processComment };
+// Processa um evento de "messaging" (mensagem direta). So nos interessa o
+// caso em que a mensagem e uma resposta a uma story nossa (message.reply_to.story).
+// value aqui e um item do array "messaging" do payload do webhook, ex:
+// { sender: {id}, recipient: {id}, timestamp, message: { text, reply_to: { story: { id } } } }
+async function processStoryReply(pool, account, messagingEvent) {
+  const senderId = messagingEvent.sender && messagingEvent.sender.id;
+  const message = messagingEvent.message || {};
+  const storyId = message.reply_to && message.reply_to.story && message.reply_to.story.id;
+  const text = message.text || "";
+  const mid = message.mid || `${senderId}-${messagingEvent.timestamp}`;
+
+  if (!storyId) {
+    console.log("[webhook] mensagem recebida nao e resposta a uma story, ignorando.");
+    return { skipped: "nao e resposta de story" };
+  }
+  if (message.is_echo) {
+    console.log("[webhook] mensagem e um eco do proprio bot, ignorando.");
+    return { skipped: "eco do proprio bot" };
+  }
+  if (senderId && senderId === account.ig_user_id) {
+    return { skipped: "mensagem do proprio bot" };
+  }
+
+  const already = await repo.hasInteraction(pool, mid);
+  if (already) {
+    console.log(`[webhook] mensagem ${mid} ja tinha sido processada, ignorando`);
+    return { skipped: "ja processado" };
+  }
+
+  const candidates = await repo.findActiveStoryAutomation(pool, storyId);
+  console.log(
+    `[webhook] resposta de story ${storyId} por ${senderId}: "${text}" — ` +
+    `${candidates.length} automacao(oes) ativa(s) candidata(s) pra essa story`
+  );
+  const automation = candidates.find((a) => matches(a, text));
+  if (!automation) {
+    console.log(
+      `[webhook] nenhuma automacao de story bateu a palavra-chave. Candidatas: ` +
+      (candidates.map((a) => `"${a.keyword}" (${a.match_type})`).join(", ") || "(nenhuma)")
+    );
+    return { skipped: "nenhuma regra bateu" };
+  }
+
+  let username = null;
+  try {
+    const profile = await ig.getUserProfile({ accessToken: account.access_token, igsid: senderId });
+    username = profile.username || profile.name || null;
+  } catch (err) {
+    console.log("[webhook] nao consegui buscar o nome de quem respondeu a story:", err.message);
+  }
+
+  let dmStatus = "sent";
+  let dmError = null;
+  try {
+    await ig.sendMessage({
+      igUserId: account.ig_user_id,
+      accessToken: account.access_token,
+      recipientId: senderId,
+      text: automation.reply_text,
+    });
+  } catch (err) {
+    dmStatus = "error";
+    dmError = err.message;
+  }
+
+  // Stories nao tem comentario publico — so existe a via de DM.
+  await repo.recordInteraction(pool, {
+    automationId: automation.id,
+    commentId: mid,
+    commenterUsername: username,
+    commentText: text,
+    status: dmStatus,
+    errorMessage: dmError,
+    commentReplyText: null,
+    commentReplyStatus: "skipped",
+    commentReplyError: null,
+  });
+
+  console.log(`[webhook] resultado automacao de story #${automation.id}: DM=${dmStatus}${dmError ? " (" + dmError + ")" : ""}`);
+
+  return { dmStatus, automationId: automation.id };
+}
+
+module.exports = { processComment, processStoryReply };

@@ -193,6 +193,16 @@ manual depois de configurar isso uma vez.
 - Se desconfiar que algum segredo vazou, gere um novo (Render → Environment)
   e, no caso do `IG_APP_SECRET`, também o regenere no painel da Meta.
 
+## Sobre automações em Stories
+
+Stories funcionam de um jeito diferente de posts/reels na API do Instagram:
+não existe "comentário público" em story — quem responde manda uma mensagem
+direta, então automações de story **só enviam DM** (a seção de resposta
+pública some do formulário quando você escolhe uma opção de story). Além
+disso, uma story só pode ser escolhida enquanto estiver ativa (até 24h
+depois de publicada); passado isso, ela simplesmente não existe mais pra
+Meta, e a automação correspondente para de receber qualquer coisa.
+
 ## Limites da API que valem a pena saber
 
 - A resposta por DM só pode ser enviada **uma vez** por comentário, e em até

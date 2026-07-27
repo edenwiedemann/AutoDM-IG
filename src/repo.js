@@ -68,7 +68,7 @@ async function createAutomation(pool, a) {
       a.media_id || null,
       a.media_permalink || null,
       a.media_caption || null,
-      a.target_type === "next",
+      a.target_type === "next" || a.target_type === "next_story",
       a.keyword,
       a.match_type || "contains",
       !!a.case_sensitive,
@@ -94,7 +94,7 @@ async function updateAutomation(pool, id, a) {
       a.media_id || null,
       a.media_permalink || null,
       a.media_caption || null,
-      a.target_type === "next" && !a.media_id,
+      (a.target_type === "next" || a.target_type === "next_story") && !a.media_id,
       a.keyword,
       a.match_type || "contains",
       !!a.case_sensitive,
@@ -194,11 +194,55 @@ async function nextPendingAutomation(pool) {
 }
 
 async function assignMediaToAutomation(pool, id, media) {
+  // Depois de resolver "a proxima publicacao", a automacao passa a se
+  // comportar como uma automacao de post especifico (senao ela nunca bate
+  // no filtro de "target_type = specific" usado pra achar candidatas de um
+  // comentario, e tambem evita que uma edicao sem querer volte ela pro
+  // estado de "aguardando").
   await pool.query(
     `UPDATE automations SET media_id = $1, media_permalink = $2, media_caption = $3,
-       pending = FALSE, updated_at = now() WHERE id = $4`,
+       pending = FALSE, target_type = 'specific', updated_at = now() WHERE id = $4`,
     [media.id, media.permalink || null, media.caption || null, id]
   );
+}
+
+async function isStorySeen(pool, storyId) {
+  const { rows } = await pool.query("SELECT 1 FROM seen_stories WHERE story_id = $1", [storyId]);
+  return rows.length > 0;
+}
+
+async function markStorySeen(pool, storyId) {
+  await pool.query(
+    "INSERT INTO seen_stories (story_id) VALUES ($1) ON CONFLICT (story_id) DO NOTHING",
+    [storyId]
+  );
+}
+
+async function nextPendingStoryAutomation(pool) {
+  const { rows } = await pool.query(
+    "SELECT * FROM automations WHERE target_type = 'next_story' AND pending = TRUE ORDER BY created_at ASC LIMIT 1"
+  );
+  return rows[0] || null;
+}
+
+async function assignStoryToAutomation(pool, id, story) {
+  await pool.query(
+    `UPDATE automations SET media_id = $1, pending = FALSE, target_type = 'specific_story',
+       updated_at = now() WHERE id = $2`,
+    [story.id, id]
+  );
+}
+
+// Acha a automacao ativa que responde por uma story especifica (so existe um
+// "alvo" por story, diferente de posts que tem tambem a opcao "todas").
+async function findActiveStoryAutomation(pool, storyId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM automations
+     WHERE status = 'active' AND target_type = 'specific_story' AND media_id = $1
+     ORDER BY created_at ASC`,
+    [storyId]
+  );
+  return rows;
 }
 
 module.exports = {
@@ -220,4 +264,9 @@ module.exports = {
   markMediaSeen,
   nextPendingAutomation,
   assignMediaToAutomation,
+  isStorySeen,
+  markStorySeen,
+  nextPendingStoryAutomation,
+  assignStoryToAutomation,
+  findActiveStoryAutomation,
 };

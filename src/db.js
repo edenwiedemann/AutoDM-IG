@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS seen_media (
   media_id TEXT PRIMARY KEY,
   seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS seen_stories (
+  story_id TEXT PRIMARY KEY,
+  seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 // Alteracoes feitas depois da v1 (rodam com segurança mesmo se a tabela
@@ -53,6 +58,16 @@ ALTER TABLE automations ADD COLUMN IF NOT EXISTS comment_replies JSONB NOT NULL 
 ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_text TEXT;
 ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_status TEXT NOT NULL DEFAULT 'skipped';
 ALTER TABLE interactions ADD COLUMN IF NOT EXISTS comment_reply_error TEXT;
+
+-- Conserta automacoes criadas antes da correcao do bug de "proxima publicacao":
+-- ja tinham um post atribuido (media_id preenchido, pending=false) mas
+-- ficaram com target_type = 'next' pra sempre, o que fazia elas nunca
+-- combinar com nenhum comentario. Isso as promove pra 'specific'.
+UPDATE automations
+   SET target_type = 'specific'
+ WHERE target_type = 'next'
+   AND pending = FALSE
+   AND media_id IS NOT NULL;
 `;
 
 async function initSchema(pool) {

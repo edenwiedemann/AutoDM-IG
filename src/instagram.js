@@ -88,7 +88,7 @@ async function getProfile({ accessToken }) {
 // Inscreve a conta pra receber webhooks de comentarios.
 async function subscribeToComments({ igUserId, accessToken }) {
   const params = new URLSearchParams({
-    subscribed_fields: "comments",
+    subscribed_fields: "comments,messages",
     access_token: accessToken,
   });
   const res = await fetch(
@@ -101,6 +101,48 @@ async function subscribeToComments({ igUserId, accessToken }) {
 }
 
 // Lista os posts/reels recentes da conta.
+// Lista as stories ATIVAS (ainda nao expiradas, <=24h) da conta. Stories nao
+// tem "caption"/"permalink" como posts, entao pedimos so o essencial.
+async function listActiveStories({ igUserId, accessToken }) {
+  const params = new URLSearchParams({
+    fields: "id,media_type,timestamp",
+    access_token: accessToken,
+  });
+  const res = await fetch(`${GRAPH_HOST}/${GRAPH_API_VERSION}/${igUserId}/stories?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Falha ao listar stories: ${JSON.stringify(data)}`);
+  return data.data || [];
+}
+
+// Envia uma mensagem direta comum (nao e uma "private reply" de comentario -
+// usado pra responder quem repondeu a uma story, que chega como mensagem).
+async function sendMessage({ igUserId, accessToken, recipientId, text }) {
+  const res = await fetch(`${GRAPH_HOST}/${GRAPH_API_VERSION}/${igUserId}/messages`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      recipient: { id: recipientId },
+      message: { text },
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Falha ao enviar mensagem: ${JSON.stringify(data)}`);
+  return data;
+}
+
+// Busca nome/usuario de quem mandou uma mensagem, a partir do ID (IGSID).
+// Nao e critico — se falhar, seguimos so com o ID.
+async function getUserProfile({ accessToken, igsid }) {
+  const params = new URLSearchParams({ fields: "name,username", access_token: accessToken });
+  const res = await fetch(`${GRAPH_HOST}/${GRAPH_API_VERSION}/${igsid}?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Falha ao buscar perfil do remetente: ${JSON.stringify(data)}`);
+  return data; // { name, username }
+}
+
 async function listRecentMedia({ igUserId, accessToken, limit = 25 }) {
   const params = new URLSearchParams({
     fields: "id,caption,permalink,timestamp,media_type",
@@ -157,5 +199,8 @@ module.exports = {
   getProfile,
   subscribeToComments,
   listRecentMedia,
+  listActiveStories,
   sendPrivateReply,
+  sendMessage,
+  getUserProfile,
 };

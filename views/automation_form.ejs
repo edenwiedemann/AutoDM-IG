@@ -42,6 +42,32 @@
             <%= automation && automation.target_type === 'all' ? 'checked' : '' %> />
           <label style="display:inline" for="t_all">Todas as publicações (atuais e futuras)</label>
         </div>
+
+        <hr style="border-color:var(--border); margin: 16px 0" />
+        <p class="muted" style="margin-top:0">Stories (respondem só por DM — não têm comentário público, e somem em 24h):</p>
+
+        <div class="radio-option">
+          <input type="radio" id="t_specific_story" name="target_type" value="specific_story"
+            <%= automation && automation.target_type === 'specific_story' ? 'checked' : '' %> />
+          <label style="display:inline" for="t_specific_story">Uma story ativa agora</label>
+        </div>
+        <select name="story_id" id="story_select">
+          <option value="">— selecione uma story ativa —</option>
+          <% (typeof activeStories !== 'undefined' ? activeStories : []).forEach(s => { %>
+            <option value="<%= s.id %>" <%= automation && automation.media_id === s.id ? 'selected' : '' %>>
+              Story de <%= new Date(s.timestamp).toLocaleString('pt-BR') %> (<%= s.media_type %>)
+            </option>
+          <% }) %>
+        </select>
+        <% if (typeof activeStories !== 'undefined' && activeStories.length === 0) { %>
+          <p class="muted" style="margin-top:-8px">Nenhuma story ativa agora — publique uma primeiro, ou use a opção abaixo.</p>
+        <% } %>
+
+        <div class="radio-option">
+          <input type="radio" id="t_next_story" name="target_type" value="next_story"
+            <%= automation && automation.target_type === 'next_story' ? 'checked' : '' %> />
+          <label style="display:inline" for="t_next_story">A próxima story que eu postar</label>
+        </div>
       </fieldset>
 
       <label for="keyword">Palavra ou frase que dispara a resposta</label>
@@ -60,11 +86,11 @@
         <label style="display:inline" for="case_sensitive">Diferenciar maiúsculas/minúsculas</label>
       </div>
 
-      <label for="reply_text">Mensagem que a pessoa recebe no direct (DM)</label>
+      <label for="reply_text" id="reply_text_label">Mensagem que a pessoa recebe no direct (DM)</label>
       <textarea id="reply_text" name="reply_text" required placeholder="Ex: Oi! Aqui está o link que você pediu: ..."><%= automation ? automation.reply_text : '' %></textarea>
       <p class="muted">Enviada como mensagem privada (não aparece como comentário público). Só pode ser enviada uma vez por comentário, em até 7 dias.</p>
 
-      <fieldset>
+      <fieldset id="public_reply_fieldset">
         <legend>Resposta pública no comentário (opcional)</legend>
         <p class="muted" style="margin-top:0">
           Além da DM, o bot também pode responder o comentário publicamente
@@ -84,12 +110,27 @@
   </div>
 </div>
 <script>
-  // So habilita o select de posts quando a opcao "especifica" esta marcada
+  // So habilita cada select quando a opcao correspondente esta marcada, e
+  // esconde a secao de "resposta publica" quando a automacao e de story
+  // (nao existe comentario publico numa story).
   const specificRadio = document.getElementById('t_specific');
-  const select = document.getElementById('media_select');
-  function syncSelect() { select.disabled = !specificRadio.checked; }
-  document.querySelectorAll('input[name=target_type]').forEach(r => r.addEventListener('change', syncSelect));
-  syncSelect();
+  const specificStoryRadio = document.getElementById('t_specific_story');
+  const mediaSelect = document.getElementById('media_select');
+  const storySelect = document.getElementById('story_select');
+  const publicReplyFieldset = document.getElementById('public_reply_fieldset');
+
+  function isStoryType() {
+    const checked = document.querySelector('input[name=target_type]:checked');
+    return checked && (checked.value === 'specific_story' || checked.value === 'next_story');
+  }
+
+  function sync() {
+    mediaSelect.disabled = !specificRadio.checked;
+    storySelect.disabled = !specificStoryRadio.checked;
+    publicReplyFieldset.style.display = isStoryType() ? 'none' : 'block';
+  }
+  document.querySelectorAll('input[name=target_type]').forEach(r => r.addEventListener('change', sync));
+  sync();
 </script>
 </body>
 </html>

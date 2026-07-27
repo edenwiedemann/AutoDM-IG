@@ -64,6 +64,10 @@
                 <span class="muted">Todas as publicações</span>
               <% } else if (a.target_type === 'next' && a.pending) { %>
                 <span class="badge pending">Aguardando próxima publicação</span>
+              <% } else if (a.target_type === 'next_story' && a.pending) { %>
+                <span class="badge pending">Aguardando próxima story</span>
+              <% } else if (a.target_type === 'specific_story') { %>
+                <span class="muted">Story (expira em 24h) — <%= a.media_id %></span>
               <% } else if (a.media_permalink) { %>
                 <a href="<%= a.media_permalink %>" target="_blank" rel="noopener">Ver post ↗</a>
               <% } else { %>
