@@ -14,6 +14,7 @@ const ig = require("./src/instagram");
 const auth = require("./src/auth");
 const { processComment, processStoryReply } = require("./src/webhook");
 const poller = require("./src/poller");
+const retry = require("./src/retry");
 
 function createApp({ pool, sessionStore }) {
   const app = express();
@@ -301,6 +302,27 @@ function createApp({ pool, sessionStore }) {
   app.post("/automations/:id/delete", async (req, res, next) => {
     try { await repo.deleteAutomation(pool, req.params.id); res.redirect("/?success=" + encodeURIComponent("Automação apagada.")); }
     catch (err) { next(err); }
+  });
+
+  app.post("/automations/:id/retry-failed", async (req, res, next) => {
+    try {
+      const account = await repo.getAccount(pool);
+      if (!account || !account.access_token) {
+        return res.redirect("/?error=" + encodeURIComponent("Conecte sua conta do Instagram primeiro."));
+      }
+      const r = await retry.retryFailed(pool, account, req.params.id);
+      let msg;
+      if (r.total === 0) {
+        msg = "Nenhuma falha de comentário para reenviar.";
+      } else {
+        msg = `Reenvio: ${r.ok} enviada(s) e ${r.failed} ainda com erro, de ${r.total}.`;
+        if (r.failed > 0) msg += " As que seguem com erro provavelmente estão fora da janela de 7 dias do Instagram.";
+      }
+      const key = r.total > 0 && r.ok === 0 ? "error" : "success";
+      res.redirect("/?" + key + "=" + encodeURIComponent(msg));
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get("/automations/:id/history", async (req, res, next) => {

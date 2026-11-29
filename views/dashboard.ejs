@@ -89,6 +89,11 @@
             </td>
             <td class="row-actions">
               <a class="btn secondary small" href="/automations/<%= a.id %>/edit">Editar</a>
+              <% if (Number(a.interactions_errors) > 0) { %>
+                <form class="inline" method="post" action="/automations/<%= a.id %>/retry-failed" onsubmit="return confirm('Reenviar as <%= a.interactions_errors %> mensagem(ns) que falharam? Só funciona para comentários dos últimos ~7 dias.')">
+                  <button class="btn small" type="submit">Reenviar falhas</button>
+                </form>
+              <% } %>
               <form class="inline" method="post" action="/automations/<%= a.id %>/duplicate">
                 <button class="btn secondary small" type="submit">Duplicar</button>
               </form>

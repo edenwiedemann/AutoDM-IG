@@ -162,6 +162,44 @@ async function recordInteraction(pool, {
   );
 }
 
+// Interacoes que falharam (DM com status='error') de automacoes de COMENTARIO.
+// Automacoes de story usam um "mid" no lugar do comment_id e nao dao pra
+// reenviar por private reply, entao ficam de fora. Traz junto o texto da
+// automacao pra reenviar exatamente a mesma mensagem.
+async function listRetriableFailures(pool, automationId) {
+  const params = [];
+  let filtroAutomacao = "";
+  if (automationId) {
+    params.push(automationId);
+    filtroAutomacao = `AND i.automation_id = $1`;
+  }
+  const { rows } = await pool.query(
+    `SELECT i.id, i.comment_id, i.commenter_username,
+            i.comment_reply_status, i.comment_reply_text,
+            a.id AS automation_id, a.reply_text
+       FROM interactions i
+       JOIN automations a ON a.id = i.automation_id
+      WHERE i.status = 'error'
+        AND a.target_type IN ('specific', 'all')
+        ${filtroAutomacao}
+      ORDER BY i.created_at DESC`,
+    params
+  );
+  return rows;
+}
+
+async function updateInteractionResult(pool, id, { status, errorMessage, commentReplyStatus, commentReplyError }) {
+  await pool.query(
+    `UPDATE interactions
+        SET status = $1,
+            error_message = $2,
+            comment_reply_status = COALESCE($3, comment_reply_status),
+            comment_reply_error = $4
+      WHERE id = $5`,
+    [status, errorMessage || null, commentReplyStatus || null, commentReplyError || null, id]
+  );
+}
+
 async function findActiveAutomationsForMedia(pool, mediaId) {
   const { rows } = await pool.query(
     `SELECT * FROM automations
@@ -259,6 +297,8 @@ module.exports = {
   listInteractions,
   hasInteraction,
   recordInteraction,
+  listRetriableFailures,
+  updateInteractionResult,
   findActiveAutomationsForMedia,
   isMediaSeen,
   markMediaSeen,
