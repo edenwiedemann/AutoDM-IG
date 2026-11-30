@@ -4,6 +4,7 @@ const session = require("express-session");
 const pgSession = require("connect-pg-simple")(session);
 
 const db = require("./src/db");
+const poller = require("./src/poller");
 const { createApp, attachPublicRoutes } = require("./app");
 
 async function main() {
@@ -28,6 +29,20 @@ async function main() {
   app.listen(PORT, () => {
     console.log(`ig-automation-dashboard ouvindo na porta ${PORT}`);
   });
+
+  // Agendador interno: enquanto o servico estiver acordado, a cada N minutos
+  // renova o token perto do vencimento, detecta posts/stories novos e RECUPERA
+  // comentarios que o webhook possa ter perdido. Isso remove a dependencia de
+  // um cron externo pra manter o token vivo. (Pra evitar o "sleep" do Render
+  // free, mantenha tambem um ping externo batendo em /internal/poll — aí o
+  // ciclo roda mesmo sem visitas.)
+  const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 10 * 60 * 1000);
+  setInterval(() => {
+    poller
+      .runPollCycle(pool)
+      .then((r) => console.log("[poll] ciclo interno:", JSON.stringify(r)))
+      .catch((err) => console.error("[poll] erro no ciclo interno:", err.message));
+  }, POLL_INTERVAL_MS);
 }
 
 main().catch((err) => {

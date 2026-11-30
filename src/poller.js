@@ -4,6 +4,7 @@
 
 const ig = require("./instagram");
 const repo = require("./repo");
+const { processComment } = require("./webhook");
 
 async function checkNewPosts(pool) {
   const account = await repo.getAccount(pool);
@@ -75,11 +76,69 @@ async function refreshTokenIfNeeded(pool) {
   return { refreshed: true, newExpiresAt };
 }
 
+// Rede de seguranca: se o webhook perder um comentario (servidor dormindo,
+// conexao caida, etc.), aqui a gente busca os comentarios recentes dos posts
+// com automacao ativa e processa os que ainda nao foram vistos. Roda junto
+// com o ciclo de poll. Totalmente defensivo: um post que falha nao derruba os
+// outros, e um comentario que falha nao derruba o restante.
+async function recoverRecentComments(pool) {
+  const account = await repo.getAccount(pool);
+  if (!account || !account.access_token) return { checked: false };
+
+  const { mediaIds, hasAll } = await repo.activeCommentMediaIds(pool);
+  const toScan = new Set(mediaIds);
+
+  if (hasAll) {
+    try {
+      const recent = await ig.listRecentMedia({
+        igUserId: account.ig_user_id,
+        accessToken: account.access_token,
+        limit: 10,
+      });
+      for (const m of recent) toScan.add(m.id);
+    } catch (err) {
+      console.warn("[recover] nao consegui listar posts recentes:", err.message);
+    }
+  }
+
+  let processed = 0;
+  let recovered = 0;
+  for (const mediaId of toScan) {
+    let comments = [];
+    try {
+      comments = await ig.listMediaComments({ accessToken: account.access_token, mediaId });
+    } catch (err) {
+      console.warn(`[recover] nao consegui listar comentarios do post ${mediaId}:`, err.message);
+      continue;
+    }
+    for (const c of comments) {
+      if (!c.id) continue;
+      // nao responder aos proprios comentarios/replies do bot
+      if (account.username && c.username && c.username.toLowerCase() === account.username.toLowerCase()) continue;
+      try {
+        if (await repo.hasInteraction(pool, c.id)) continue;
+        const r = await processComment(pool, account, {
+          id: c.id,
+          from: { username: c.username },
+          text: c.text || "",
+          media: { id: mediaId },
+        });
+        processed++;
+        if (r && r.dmStatus) recovered++;
+      } catch (err) {
+        console.warn(`[recover] erro ao processar comentario ${c.id}:`, err.message);
+      }
+    }
+  }
+  return { checked: true, scannedMedia: toScan.size, processed, recovered };
+}
+
 async function runPollCycle(pool) {
   const newPosts = await checkNewPosts(pool).catch((err) => ({ error: err.message }));
   const newStories = await checkNewStories(pool).catch((err) => ({ error: err.message }));
   const tokenRefresh = await refreshTokenIfNeeded(pool).catch((err) => ({ error: err.message }));
-  return { newPosts, newStories, tokenRefresh };
+  const recoveredComments = await recoverRecentComments(pool).catch((err) => ({ error: err.message }));
+  return { newPosts, newStories, tokenRefresh, recoveredComments };
 }
 
-module.exports = { checkNewPosts, checkNewStories, refreshTokenIfNeeded, runPollCycle };
+module.exports = { checkNewPosts, checkNewStories, refreshTokenIfNeeded, recoverRecentComments, runPollCycle };

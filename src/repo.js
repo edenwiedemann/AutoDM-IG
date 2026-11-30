@@ -212,6 +212,20 @@ async function findActiveAutomationsForMedia(pool, mediaId) {
   return rows;
 }
 
+// Posts que a recuperacao deve escanear: os media_id das automacoes de
+// comentario ativas (target 'specific'), e um flag se existe alguma 'all'
+// (que vale pra qualquer post, entao tambem escaneamos os posts recentes).
+async function activeCommentMediaIds(pool) {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT media_id FROM automations
+      WHERE status = 'active' AND target_type = 'specific' AND media_id IS NOT NULL`
+  );
+  const { rows: alls } = await pool.query(
+    `SELECT 1 FROM automations WHERE status = 'active' AND target_type = 'all' LIMIT 1`
+  );
+  return { mediaIds: rows.map((r) => r.media_id), hasAll: alls.length > 0 };
+}
+
 async function isMediaSeen(pool, mediaId) {
   const { rows } = await pool.query("SELECT 1 FROM seen_media WHERE media_id = $1", [mediaId]);
   return rows.length > 0;
@@ -300,6 +314,7 @@ module.exports = {
   listRetriableFailures,
   updateInteractionResult,
   findActiveAutomationsForMedia,
+  activeCommentMediaIds,
   isMediaSeen,
   markMediaSeen,
   nextPendingAutomation,

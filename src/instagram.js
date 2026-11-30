@@ -155,6 +155,20 @@ async function listRecentMedia({ igUserId, accessToken, limit = 25 }) {
   return data.data || [];
 }
 
+// Lista os comentarios recentes de um post. Usado pela "rede de seguranca"
+// (recuperacao): se o webhook perder um comentario, o poller acha ele aqui.
+async function listMediaComments({ accessToken, mediaId, limit = 50 }) {
+  const params = new URLSearchParams({
+    fields: "id,text,username,timestamp",
+    limit: String(limit),
+    access_token: accessToken,
+  });
+  const res = await fetch(`${GRAPH_HOST}/${GRAPH_API_VERSION}/${mediaId}/comments?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Falha ao listar comentarios: ${JSON.stringify(data)}`);
+  return data.data || [];
+}
+
 // Envia uma resposta PRIVADA (DM) pra quem comentou — e o que o ManyChat
 // chama de "comentario -> mensagem direta".
 async function sendPrivateReply({ igUserId, accessToken, commentId, message }) {
@@ -200,6 +214,7 @@ module.exports = {
   subscribeToComments,
   listRecentMedia,
   listActiveStories,
+  listMediaComments,
   sendPrivateReply,
   sendMessage,
   getUserProfile,
